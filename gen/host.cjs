@@ -34,8 +34,9 @@ process.on('uncaughtException',e=>E.errs.push('uncaught '+(e.stack||e).slice(0,4
 process.on('unhandledRejection',e=>E.errs.push('unhandled '+String(e&&e.stack||e).slice(0,400)));
 let names=null;
 for(let b of scripts){const k=b.indexOf('var LzP244Ext');if(k>=0){names=exports.resolveNames(b);
-// Native pixels: the gallery crops to the content itself, so skip the in-tile nearest-neighbour upscale.
-b=b.replace(/function LzP244Zoom\((\w+)\)\{/,'function LzP244Zoom($1){return {z:1,sx:0,sy:0};');
+// Expose the Library's own tile builder so previews come from exactly the same code path.
+if(!opt.plain){const hook='return { reset, bind, attach, see, frame,';if(!b.includes(hook))throw new Error('app bundle layout not recognised: LPXPreview');
+b=b.replace(hook,'return { __build: build, __dispose: dispose, reset, bind, attach, see, frame,');}
 b=b.slice(0,k)+'globalThis.__X={ev:(c)=>eval(c)};'+b.slice(k);}vm.runInThisContext(b)}
 if(!names)throw new Error('app bundle layout not recognised (no LzP244Ext anchor)');
 E.names=names;

@@ -19,6 +19,8 @@ Only effects that carry the **L** badge in the app are included. Third-party eff
 
 File names contain a content hash, so a given URL never changes.
 
+Each preview is rendered by the app's own Library tile player at default settings. A character or mannequin appears only where that tile shows one. Composition and framing are the tile's; the backdrop and ground are switched off, so every image has a transparent background.
+
 ## Automatic updates
 
 The workflow is prepared in `docs/previews.workflow.yml.example` and is **not active yet**. To enable it, add that file as `.github/workflows/previews.yml`. It then runs every 30 minutes. It looks at the releases of `Leira-Studio/leira-pixelfx` (read-only) and generates a manifest for the public latest release and for the newest `beta-*` release when one is missing, or when the list of hidden effects in `features.json` changed.
@@ -34,6 +36,13 @@ Manual run:
 ```sh
 npm ci --prefix gen
 node gen/update.cjs --version 1.7.87 --jobs 4
+```
+
+To compare rendered frames with the app's Library tiles (minus backdrop and ground):
+
+```sh
+node gen/generate.cjs --html leira-web-1.7.87.html --effects effects.json --out . --dump /tmp/dump.json
+node gen/verify.cjs --html leira-web-1.7.87.html --dump /tmp/dump.json --manifest manifests/1.7.87.json
 ```
 
 ## Licence and credits
