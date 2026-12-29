@@ -19,7 +19,7 @@ Only effects that carry the **L** badge in the app are included. Third-party eff
 
 File names contain a content hash, so a given URL never changes.
 
-Each preview is rendered by the app's own Library tile player at default settings. A character or mannequin appears only where that tile shows one. Composition and framing are the tile's; the backdrop and ground are switched off, so every image has a transparent background.
+Each preview is rendered by the app's own Library tile player at default settings. A character or mannequin appears only where that tile shows one. Composition is the tile's; the backdrop and ground are switched off, so every image has a transparent background. Each animation is cropped with one fixed rectangle around its visible content, with a little padding.
 
 ## Automatic updates
 

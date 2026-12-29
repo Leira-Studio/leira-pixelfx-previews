@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Compares generator frames with the app's Library tiles in an unmodified bundle, minus backdrop and ground.
+// Compares generator frames with the app's Library tiles in an unmodified bundle, minus backdrop and ground, cropped to the same rectangle.
 //   node gen/generate.cjs --html A --effects E --out O --dump dump.json
 //   node gen/verify.cjs --html A --dump dump.json --manifest manifests/X.json [--shard 0/4] [--report r.json]
 'use strict';
@@ -46,17 +46,26 @@ Math.random = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 
     if (p.W !== d.W || p.H !== d.H || p.x !== d.x || p.y !== d.y) why.push('layout');
     if (e.ground !== false || e.background !== 'none') why.push('ground');
     if (e.character !== d.character || e.dummy !== d.dummy) why.push('manifest');
-    if (Math.abs(e.w / e.h - p.W / p.H) > 0.03) why.push('aspect');
+    const [cx0, cy0, cx1, cy1] = d.crop, cw = cx1 - cx0, ch = cy1 - cy0;
+    if (Math.abs(e.w / e.h - cw / ch) > 0.03) why.push('aspect');
     // advance with the player's own tick
     let now = 0;
-    for (const [want, full, out] of d.marks) {
+    for (const [want, out] of d.marks) {
       while (now < want) { seed = 1000 + now; p.acc = 0; p.tick(step + 1e-9); now++; }
       seed = 500000 + now;
       p.render(); // ordinary tile frame, with its backdrop
       const bare = new Uint8ClampedArray(p.W * p.H * 4);
       core.composite(p.frame, bare, null, p.opts.light ?? 1); // same frame without backdrop
       frames++;
-      if (sha(Buffer.from(bare)) !== out) { why.push('pixels@' + want); break; }
+      const cut = Buffer.alloc(cw * ch * 4);
+      let outside = 0;
+      for (let y = 0; y < p.H; y++) for (let x = 0; x < p.W; x++) {
+        const i = (y * p.W + x) * 4;
+        if (x >= cx0 && x < cx1 && y >= cy0 && y < cy1) cut.set(bare.subarray(i, i + 4), ((y - cy0) * cw + x - cx0) * 4);
+        else if (bare[i + 3] > 23) outside++;
+      }
+      if (sha(cut) !== out) { why.push('pixels@' + want); break; }
+      if (outside) { why.push('clipped@' + want); break; }
     }
     // independent presence check on a fresh instance
     seed = 7; p.restart();

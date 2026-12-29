@@ -7,11 +7,11 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto'), os = require('os');
 const { fork } = require('child_process');
 
-const GEN_VERSION = 5; // bump to invalidate the cache when the look/encoding changes
+const GEN_VERSION = 6; // bump to invalidate the cache when the look/encoding changes
 const CFG = {
   maxSide: 256, thumbSide: 128, fps: 15, minFps: 8, maxFrames: 48, thumbFrames: 32,
   maxLoop: 6, maxOnce: 7.5, budget: 150000, thumbBudget: 50000, restMs: 400,
-  framing: 'app-tile', background: 'none',
+  framing: 'content-crop', background: 'none', edge: 23, pad: 0.08, card: [240, 180], maxZoom: 3,
 };
 const SITE_LOCALES = ['pl', 'en', 'de', 'fr', 'es', 'zh', 'ja', 'ko'];
 const DENY = new Set(['original/constellation-bind', 'original/dandelion-puff', 'original/dust-devil', 'original/frost-flowers',
@@ -38,6 +38,28 @@ function stats(buf, W, H, th) {
   return { n, white, b: x1 < 0 ? null : [x0, y0, x1 + 1, y1 + 1] };
 }
 const union = (a, b) => !a ? b : !b ? a : [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])];
+// Copies one rectangle; anything outside the tile is transparent.
+function crop(buf, W, H, [x0, y0, x1, y1]) {
+  const w = x1 - x0, h = y1 - y0, o = Buffer.alloc(w * h * 4);
+  const sx0 = Math.max(0, x0), sx1 = Math.min(W, x1);
+  for (let y = Math.max(0, y0); y < Math.min(H, y1); y++) buf.copy(o, ((y - y0) * w + sx0 - x0) * 4, (y * W + sx0) * 4, (y * W + sx1) * 4);
+  return o;
+}
+// One crop for the whole animation: union of the visible content (character and mannequin included) plus padding.
+function cropBox(frames, W, H) {
+  let box = null, most = 0;
+  for (const f of frames) { const s = stats(f, W, H, CFG.edge); box = union(box, s.b); most = Math.max(most, s.n); }
+  if (most < 30) { box = null; for (const f of frames) box = union(box, stats(f, W, H, 12).b); }
+  let w = box[2] - box[0], h = box[3] - box[1];
+  const pad = Math.max(2, Math.round(Math.max(w, h) * CFG.pad));
+  w += 2 * pad; h += 2 * pad;
+  // The site stretches previews to fill the card; extra transparent room caps that at CFG.maxZoom.
+  const mw = Math.ceil(CFG.card[0] / CFG.maxZoom), mh = Math.ceil(CFG.card[1] / CFG.maxZoom);
+  if (w < mw && h < mh) { if (mw / w <= mh / h) w = mw; else h = mh; }
+  const x = box[0] - ((w - (box[2] - box[0])) >> 1), y = box[1] - ((h - (box[3] - box[1])) >> 1);
+  return [x, y, x + w, y + h];
+}
+
 async function startApp() {
   const { boot } = require('./host.cjs');
   const E = await boot(HTML, { manual: true });
@@ -225,6 +247,7 @@ async function worker() {
     let span = dur;
     if (act && !loop) { const t = core.actSpan(it.mod); span = t.to - t.from; }
         const full = span;
+    let body = false, dummy = false;
   span = Math.min(span, loop ? CFG.maxLoop : CFG.maxOnce);
     const rate = span < 0.8 ? Math.min(fps, 30) : rateFor(fps, span);
     const ticks = Math.max(1, Math.round(span * fps));
@@ -242,12 +265,11 @@ async function worker() {
       const f = capture(p);
       frames.push(f);
       at.push(t);
-      if (probeOnly) marks.push([t, sha(Buffer.from(p.img.data)).slice(0, 16), sha(f).slice(0, 16)]);
+      if (probeOnly) marks.push([t]);
     }
     A.LzPV.bg = true;
     A.LPXPreview.__dispose(tile);
     // Probing runs after capture, so it cannot disturb the captured frames.
-let body = false, dummy = false;
     {
       const q = makePlayer(tile), n = 12, dt = Math.min(full, 8) / n;
       for (let i = 0; i < n && !(body && dummy); i++) {
@@ -257,7 +279,7 @@ let body = false, dummy = false;
       }
       A.LPXPreview.__dispose(tile);
     }
-      if (dummy) { // separate pass, so probing never disturbs the captured frames
+    if (dummy) { // separate pass, so probing never disturbs the captured frames
       const q = makePlayer(tile); let u = 0;
       at.forEach((want, i) => { for (; u < want; u++) q.inst.update(1 / fps); flash.push(dummyLook(q, frames[i])); });
       A.LPXPreview.__dispose(tile);
@@ -326,7 +348,8 @@ let body = false, dummy = false;
     const tile = tiles.get(job.id);
     const R = renderFx(tile, dump ? 2 : 0);
     const r = await encodeOne(job, cached, R);
-    if (dump) r.dump = { W: R.W, H: R.H, x: R.x, y: R.y, bg: R.bg, character: R.character, dummy: R.dummy, ground: R.ground, marks: R.marks };
+    if (dump && R.crop) r.dump = { W: R.W, H: R.H, x: R.x, y: R.y, bg: R.bg, character: R.character, dummy: R.dummy, ground: R.ground, crop: R.crop,
+      marks: R.marks.slice(...R.range).map(([t], i) => [t, sha(crop(R.frames[R.range[0] + i], R.W, R.H, R.crop)).slice(0, 16)]) };
     return r;
   }
   async function encodeOne(job, cached, R) {
@@ -335,8 +358,10 @@ let body = false, dummy = false;
     if (peak < 5) return { skip: 'empty render' };
     let a = 0, b = R.frames.length;
     if (!R.loop && peak >= 5) { a = st.findIndex(s => s.n > 3); b = st.findLastIndex(s => s.n > 3) + 1; }
-    const w = R.W, h = R.H;
-    const seq = { w, h, ms: R.ms, loop: R.loop, frames: R.frames.slice(a, b) };
+    const box = cropBox(R.frames.slice(a, b), R.W, R.H);
+    R.crop = box; R.range = [a, b];
+    const w = box[2] - box[0], h = box[3] - box[1];
+    const seq = { w, h, ms: R.ms, loop: R.loop, frames: R.frames.slice(a, b).map(f => crop(f, R.W, R.H, box)) };
 
     // Poster: a frame rich in solid detail (not just glow), with the mannequin readable and no white flash.
     const look = [];
