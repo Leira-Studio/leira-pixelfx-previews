@@ -1,0 +1,65 @@
+name: Update previews
+
+on:
+  schedule:
+    - cron: "17,47 * * * *"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Only this version (e.g. 1.7.87). Empty = public latest and newest beta."
+        required: false
+        default: ""
+      force:
+        description: "Re-run even if the manifest exists"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: previews
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      VERSION: ${{ inputs.version }}
+      FORCE: ${{ inputs.force }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - id: check
+        run: |
+          ARGS=""
+          if [ -n "$VERSION" ]; then ARGS="--version $VERSION"; fi
+          if [ "$FORCE" = "true" ]; then ARGS="$ARGS --force"; fi
+          echo "args=$ARGS" >> "$GITHUB_OUTPUT"
+          node gen/update.cjs --check $ARGS | tee -a "$GITHUB_OUTPUT"
+      - if: steps.check.outputs.work == '1'
+        run: npm ci --prefix gen --no-audit --no-fund
+      - if: steps.check.outputs.work == '1'
+        run: node gen/update.cjs --jobs 4 ${{ steps.check.outputs.args }}
+      - if: steps.check.outputs.work == '1'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add fx manifests licenses cache.json
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          git commit -m "Update previews"
+          git push
+      # GitHub disables scheduled workflows in public repos after 60 days without activity.
+      - if: github.event_name == 'schedule' && steps.check.outputs.work == '0'
+        run: |
+          last=$(git log -1 --format=%ct)
+          if [ $(( $(date +%s) - last )) -gt 3888000 ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            date -u +%F > .keepalive
+            git add .keepalive && git commit -m "Keep schedule active" && git push
+          fi

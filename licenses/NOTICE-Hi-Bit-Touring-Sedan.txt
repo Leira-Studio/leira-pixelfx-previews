@@ -1,0 +1,7 @@
+Hi-Bit Touring Sedan — Leira Studio
+
+This package contains a 3D model (glTF 2.0 GLB), animation clips and two JSON files. The sprites-2d folder also contains transparent PNG frames, an atlas and eight directions. Use the README in that folder for the 2D layout.
+
+The GLB contains the selected body paint, has its original closed geometry as the default pose, and includes separate open/close clips for all doors, hood and trunk, plus Wiper_Sweep. Use model-data.json to find the headlight, taillight and indicator nodes. Apply your own emissive material and lights in your engine. configuration.json stores the selected switches and preview choices; generic GLB viewers do not apply this file automatically. Environment, ground, weather (including windshield film and impact effects) and the turntable camera are preview only.
+
+Provided free of charge by Leira Studio. No rights to third-party marks or designs are granted. The sprites and the model are covered by the Leira export license (see LICENSE.txt): free of charge, including commercial use. Credit to Leira Studio is welcome but not required.

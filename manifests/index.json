@@ -1,0 +1,12 @@
+{
+ "schema": 1,
+ "versions": [
+  {
+   "version": "1.7.87",
+   "file": "manifests/1.7.87.json",
+   "hash": "96a9238f33a5",
+   "total": 730,
+   "generated": "2026-12-29T14:46:02.907Z"
+  }
+ ]
+}
